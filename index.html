@@ -36,10 +36,11 @@ th{font-weight:600}a{color:var(--ai)}.mut{color:var(--mut);font-size:.9rem}#foto
 <nav><button data-t="cv">Buat CV</button><button data-t="hasil">Hasil ujian</button><button data-t="jadwal">Jadwal</button><button id="keluar">Keluar</button></nav>
 
 <section id="cv">
+<div id="admcv" hidden><label for="siswacv">CV siswa</label><select id="siswacv"></select><button id="buka">Unduh CV siswa</button><hr></div>
 <div id="isian"></div>
 <label for="f">Foto</label><input id="f" type="file" accept="image/*">
 <p class="mut">Isian tersimpan di perangkat ini (foto tidak). Hasilnya file Excel sesuai format lembaga.</p>
-<button id="unduh">Unduh CV (Excel)</button> <span class="mut" id="pc" role="status"></span>
+<button id="simpancv">Simpan CV ke Drive</button> <button id="unduh">Unduh CV (Excel)</button> <span class="mut" id="pc" role="status"></span>
 </section>
 
 <section id="hasil">
@@ -66,10 +67,13 @@ let token=null,peran='',nisku='';
 const kabar=t=>$('pesan').textContent=t;
 const panggil=async(fn,...x)=>{let r;try{r=await(await fetch('https://script.google.com/macros/s/AKfycbwh3y5k63_yM6Gyj0Twxzrb46TZ6-I4j3W9ye-4eeqyyYFifbdkruVj7mW5aP4mfYsL/exec',{method:'POST',credentials:'omit',body:JSON.stringify({fn,x})})).json()}catch(e){throw new Error('Tidak bisa menghubungi server. Cek internet lalu coba lagi.')}if(!r.ok)throw new Error(r.pesan);return r.hasil};
 const jalan=f=>async e=>{const b=e&&e.currentTarget;if(b)b.disabled=true;kabar('Memproses…');try{kabar(await f()||'')}catch(err){kabar(err.message)}if(b)b.disabled=false};
-const isiSiswa=async()=>{const d=await panggil('daftarSiswa',token);$('siswa').textContent='';d.forEach(s=>$('siswa').add(new Option(s[0]+' - '+s[1],s[0])))};
+const isiSiswa=async()=>{const d=await panggil('daftarSiswa',token);$('siswa').textContent='';$('siswacv').textContent='';d.forEach(s=>{$('siswa').add(new Option(s[0]+' - '+s[1],s[0]));$('siswacv').add(new Option(s[0]+' - '+s[1],s[0]))})};
 const muatHasil=async()=>{const d=await panggil('hasilSaya',token);$('daftar').textContent=d.length?'':'Belum ada hasil yang diunggah.';d.forEach(x=>{const t=document.createElement('button');t.textContent='Unduh PDF '+x.ujian+' ('+x.tanggal+')';t.onclick=jalan(async()=>{const f=await panggil('unduh',token,x.id);const k=document.createElement('a');k.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data),c=>c.charCodeAt(0))],{type:'application/pdf'}));k.download=f.nama;document.body.append(k);k.click();k.remove()});$('daftar').append(t)})};
-const buka=async()=>{if(ambil('pemilik','')!==nisku){for(const k in cv)delete cv[k];$('isian').querySelectorAll('input,select,textarea').forEach(x=>x.value='');taruh('cv3',cv);taruh('pemilik',nisku)}
-$('login').hidden=true;$('ganti').hidden=true;$('app').hidden=false;const a=peran==='admin';$('adm').hidden=!a;$('sis').hidden=a;tab('cv');await(a?isiSiswa():muatHasil())};
+const buka=async()=>{if(ambil('pemilik','')!==nisku){for(const k in cv)delete cv[k];$('isian').querySelectorAll('input,select,textarea').forEach(x=>x.value='');taruh('cv3',cv);taruh('belum',false);taruh('pemilik',nisku)}
+$('login').hidden=true;$('ganti').hidden=true;$('app').hidden=false;const a=peran==='admin';$('adm').hidden=!a;$('sis').hidden=a;$('admcv').hidden=!a;$('simpancv').hidden=a;foto=null;$('f').value='';tab('cv');if(a)await isiSiswa();else{const c=await panggil('ambilCv',token);if(c){foto=c.foto||null;if(!ambil('belum',false))pasang(c.isian)}await muatHasil()}};
+const pasang=d=>{for(const k in cv)delete cv[k];Object.assign(cv,d);$('isian').querySelectorAll('[data-a]').forEach(x=>x.value=cv[x.dataset.a]??'');taruh('cv3',cv)};
+$('simpancv').onclick=jalan(async()=>{await panggil('simpanCv',token,cv,foto||'');taruh('belum',false);return 'CV tersimpan di Drive.'});
+$('buka').onclick=jalan(async()=>{const c=await panggil('ambilCv',token,$('siswacv').value);if(!c)throw new Error('Siswa ini belum menyimpan CV.');pasang(c.isian);foto=c.foto||null;await $('unduh').onclick();return $('pc').textContent});
 $('masuk').onclick=jalan(async()=>{nisku=$('u').value.trim();const r=await panggil('login',nisku,$('p').value);token=r.token;peran=r.peran;$('p').value='';if(r.wajibGanti){$('login').hidden=true;$('ganti').hidden=false}else await buka()});
 $('bg').onclick=jalan(async()=>{if($('p1').value!==$('p2').value)throw new Error('Kedua password tidak sama.');await panggil('gantiPassword',token,$('p1').value);$('p1').value=$('p2').value='';await buka();return 'Password tersimpan.'});
 $('bu').onclick=jalan(async()=>{const f=$('file').files[0];if(!f||!$('siswa').value)throw new Error('Pilih siswa dan file PDF.');const d=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(f)});await panggil('unggah',token,$('siswa').value,$('ujian').value,d);$('file').value='';return 'PDF berhasil diunggah.'});
@@ -85,7 +89,7 @@ let kotak=$('isian');
 const grup=(judul,buka)=>{const d=document.createElement('details'),s=document.createElement('summary');d.open=buka;s.textContent=judul;d.append(s);$('isian').append(d);kotak=d};
 const isian=(a,n,opsi)=>{const l=document.createElement('label'),o=opsi||V[a],x=document.createElement(o?'select':a==='B44'?'textarea':'input');l.textContent=n;
 if(o){x.add(new Option('— pilih —',''));o.forEach(v=>x.add(new Option(v,v)))}else x.className='kap';
-x.value=cv[a]??'';x.oninput=()=>{if(!o){const i=x.selectionStart;x.value=x.value.toUpperCase();x.setSelectionRange(i,i)}cv[a]=x.value;taruh('cv3',cv)};l.append(x);kotak.append(l);return x};
+x.dataset.a=a;x.value=cv[a]??'';x.oninput=()=>{if(!o){const i=x.selectionStart;x.value=x.value.toUpperCase();x.setSelectionRange(i,i)}cv[a]=x.value;taruh('cv3',cv);taruh('belum',true)};l.append(x);kotak.append(l);return x};
 grup('Data diri',true);
 [['Q2','職種希望 Pekerjaan yang diinginkan'],['F4','フリガナ Nama katakana'],['F5','Nama (alfabet)'],['F6','Lokasi saat ini'],['F7','Alamat di Indonesia'],['F8','Alamat di Jepang'],['F9','Tahun lahir'],['G9','Bulan lahir'],['H9','Tanggal lahir'],['N9','Jenis kelamin'],['F10','No. HP'],['K10','Agama'],['N10','Tinggi badan (cm)'],['F11','Golongan darah'],['I11','Status'],['L11','Anak'],['N11','Berat badan (kg)'],['R11','Paspor'],['Q9','経歴① Pengalaman 1'],['Q10','経歴② Pengalaman 2']].forEach(f=>isian(...f));
 grup('Kesehatan dan sertifikat');
@@ -99,7 +103,7 @@ for(let i=0;i<6;i++){const r=24+2*i,n='Kerja '+(i+1)+' – ';isian('F'+r,n+'tahu
 grup('Keluarga');
 for(let i=0;i<5;i++){const r=38+i;[['B','hubungan'],['D','nama'],['I','usia'],['K','pekerjaan'],['M','upah bulanan (円, angka saja)'],['P','tinggal'],['Q','no. HP']].forEach(([c,t])=>isian(c+r,'Keluarga '+(i+1)+' – '+t,c!=='M'?V[c+(38+i)]:undefined))}
 grup('Keterangan lain');isian('B44','その他事項');
-$('f').onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=()=>foto=r.result;r.readAsDataURL(file)};
+$('f').onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=()=>{const g=new Image();g.onload=()=>{const c=document.createElement('canvas');c.width=300;c.height=400;const s=Math.max(300/g.width,400/g.height);c.getContext('2d').drawImage(g,(300-g.width*s)/2,(400-g.height*s)/2,g.width*s,g.height*s);foto=c.toDataURL('image/jpeg',0.8);taruh('belum',true)};g.src=r.result};r.readAsDataURL(file)};
 let dl=null;(async()=>{try{dl=window.claude?await window.claude.use('downloads'):null}catch(e){}})();
 $('unduh').onclick=async()=>{try{$('pc').textContent='Menyiapkan…';
 const wb=new ExcelJS.Workbook();await wb.xlsx.load(Uint8Array.from(atob(TPL),c=>c.charCodeAt(0)).buffer);const ws=wb.worksheets[0];
